@@ -249,10 +249,11 @@ func (m *Misskey) ModeratorIDs(ctx context.Context) (map[string]bool, error) {
 }
 
 type Emoji struct {
-	ID   string  `json:"id"`
-	Name string  `json:"name"`
-	Host *string `json:"host"`
-	URL  string  `json:"url"`
+	ID      string  `json:"id"`
+	Name    string  `json:"name"`
+	Host    *string `json:"host"`
+	URL     string  `json:"url"`
+	License *string `json:"license"`
 }
 
 // LocalEmojiExists はローカルに同名の絵文字が登録済みか返す。
@@ -286,10 +287,12 @@ func (m *Misskey) FindRemoteEmoji(ctx context.Context, name, host string) (*Emoj
 	return nil, nil
 }
 
-func (m *Misskey) AddEmoji(ctx context.Context, name, fileID, category string, aliases []string) error {
-	return m.call(ctx, "admin/emoji/add", map[string]any{
-		"name": name, "fileId": fileID, "category": category, "aliases": aliases,
-	}, nil)
+func (m *Misskey) AddEmoji(ctx context.Context, name, fileID, category string, aliases []string, license string) error {
+	p := map[string]any{"name": name, "fileId": fileID, "category": category, "aliases": aliases}
+	if license != "" {
+		p["license"] = license
+	}
+	return m.call(ctx, "admin/emoji/add", p, nil)
 }
 
 // UploadFile は画像を bot のドライブにアップロードしてファイルIDを返す。

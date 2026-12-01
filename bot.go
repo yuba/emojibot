@@ -35,9 +35,11 @@ const guidanceBody = `【カスタム絵文字の登録申請のしかた】
 code: ショートコード（半角英数字とアンダースコア）
 category: カテゴリ名
 tags: タグ1 タグ2（空白かカンマ区切り）
+license: ライセンス（必須。なければ空欄で「license:」だけ書く）
 
 別のサーバーの絵文字を取り込むときは、画像の代わりに次の行を書きます（code は省略可）。
 remote: igyo@misskey.io
+この場合 license: は任意で、元の絵文字にライセンス情報があればそちらが優先されます。
 
 「:」は省略できます。申請するとローカルTLに24時間のアンケートが立ち、過半数の賛成で登録されます。
 管理者・モデレーターの👍や❤で即時登録、🙅で登録見送りになります。`
@@ -129,6 +131,7 @@ func (b *Bot) handleMention(ctx context.Context, n Note) {
 	}
 
 	imageURL := ""
+	license := req.License
 	if image != nil {
 		imageURL = image.URL
 	} else {
@@ -143,6 +146,10 @@ func (b *Bot) handleMention(ctx context.Context, n Note) {
 			return
 		}
 		imageURL = e.URL
+		// リモート側にライセンス情報があればそれを優先する。
+		if e.License != nil && strings.TrimSpace(*e.License) != "" {
+			license = strings.TrimSpace(*e.License)
+		}
 	}
 
 	data, mt, err := b.api.Download(ctx, imageURL)
@@ -166,8 +173,8 @@ func (b *Bot) handleMention(ctx context.Context, n Note) {
 		src = fmt.Sprintf("\n取り込み元: %s@%s", req.RemoteName, req.RemoteHost)
 	}
 	poll, err := b.api.CreateNote(ctx, CreateNote{
-		Text: fmt.Sprintf("【絵文字登録アンケート】\nショートコード: %s\nカテゴリ: %s\nタグ: %s%s\n申請者: @%s\n\nこの絵文字を採用しますか？（%d時間）",
-			req.Code, req.Category, strings.Join(req.Tags, " "), src, n.User.Username, b.cfg.PollHours),
+		Text: fmt.Sprintf("【絵文字登録アンケート】\nショートコード: %s\nカテゴリ: %s\nタグ: %s\nライセンス: %s%s\n申請者: @%s\n\nこの絵文字を採用しますか？（%d時間）",
+			req.Code, req.Category, strings.Join(req.Tags, " "), licenseLabel(license), src, n.User.Username, b.cfg.PollHours),
 		FileIDs: []string{file.ID}, PollChoice: []string{"賛成", "反対"}, PollHours: b.cfg.PollHours,
 		Visibility: "public", LocalOnly: true,
 	})
@@ -183,7 +190,7 @@ func (b *Bot) handleMention(ctx context.Context, n Note) {
 	}
 	if err := b.store.AddProposal(Proposal{
 		RequestNoteID: n.ID, RequesterID: n.User.ID, Requester: n.User.Username, Code: req.Code,
-		Category: req.Category, Tags: req.Tags, PollNoteID: poll.ID, FileID: file.ID,
+		Category: req.Category, Tags: req.Tags, License: license, PollNoteID: poll.ID, FileID: file.ID,
 		ExpiresAt: expires, LastRenoteAt: now,
 	}); err != nil {
 		slog.Error("申請の保存に失敗", "err", err)
@@ -191,6 +198,13 @@ func (b *Bot) handleMention(ctx context.Context, n Note) {
 	}
 	slog.Info("アンケート開始", "code", req.Code, "user", n.User.Username)
 	b.reply(ctx, n, fmt.Sprintf("`:%s:` のアンケートを開始しました（%d時間）。", req.Code, b.cfg.PollHours))
+}
+
+func licenseLabel(l string) string {
+	if l == "" {
+		return "（なし）"
+	}
+	return l
 }
 
 func hasKeywordLine(text string) bool {
@@ -291,7 +305,7 @@ func (b *Bot) register(ctx context.Context, p Proposal, why string) {
 		b.finish(ctx, p, "failed", fmt.Sprintf("`:%s:` はすでに登録されていたため、登録は行いませんでした。", p.Code))
 		return
 	}
-	if err := b.api.AddEmoji(ctx, p.Code, p.FileID, p.Category, p.Tags); err != nil {
+	if err := b.api.AddEmoji(ctx, p.Code, p.FileID, p.Category, p.Tags, p.License); err != nil {
 		slog.Error("絵文字登録に失敗", "code", p.Code, "err", err)
 		b.finish(ctx, p, "failed", fmt.Sprintf("`:%s:` の登録に失敗しました。管理者に確認してください。", p.Code))
 		return

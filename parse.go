@@ -11,12 +11,13 @@ type Request struct {
 	Code       string
 	Category   string
 	Tags       []string
+	License    string // 画像添付では必須（空文字可）。remote ではリモート側の値が優先される
 	RemoteName string // remote: の絵文字名
 	RemoteHost string // remote: のホスト
 }
 
 var (
-	lineRe      = regexp.MustCompile(`(?i)^\s*(code|category|tags|remote)(?:\s*[:：]\s*|\s+|$)(.*)$`)
+	lineRe      = regexp.MustCompile(`(?i)^\s*(code|category|tags|license|remote)(?:\s*[:：]\s*|\s+|$)(.*)$`)
 	shortcodeRe = regexp.MustCompile(`^[a-zA-Z0-9_]+$`)
 	tagSplitRe  = regexp.MustCompile(`[\s,，、]+`)
 )
@@ -40,7 +41,7 @@ func ParseRequest(text string, hasImage bool) (Request, []string) {
 		values[key] = val
 	}
 
-	for _, key := range []string{"code", "category", "tags", "remote"} {
+	for _, key := range []string{"code", "category", "tags", "license", "remote"} {
 		if seen[key] > 1 {
 			problems = append(problems, fmt.Sprintf("「%s:」の行が重複しています", key))
 		}
@@ -72,6 +73,11 @@ func ParseRequest(text string, hasImage bool) (Request, []string) {
 		}
 	} else if !shortcodeRe.MatchString(req.Code) {
 		problems = append(problems, "ショートコードは半角英数字とアンダースコアのみ使えます")
+	}
+
+	req.License = values["license"]
+	if !remote && seen["license"] == 0 {
+		problems = append(problems, "「license:」（ライセンス）の行がありません（なければ空欄のまま「license:」と書いてください）")
 	}
 
 	req.Category = values["category"]

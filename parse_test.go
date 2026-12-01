@@ -3,7 +3,7 @@ package main
 import "testing"
 
 func TestParseImage(t *testing.T) {
-	req, p := ParseRequest("@bot\n code : nyan_cat \nCategory 猫\ntags: cat, ねこ  animal", true)
+	req, p := ParseRequest("@bot\n code : nyan_cat \nCategory 猫\ntags: cat, ねこ  animal\nlicense: CC0", true)
 	if len(p) != 0 {
 		t.Fatal(p)
 	}
@@ -13,11 +13,11 @@ func TestParseImage(t *testing.T) {
 }
 
 func TestParseMissingAndDuplicate(t *testing.T) {
-	_, p := ParseRequest("code: a\ncode: b\ntags: x", true)
+	_, p := ParseRequest("code: a\ncode: b\ntags: x\nlicense:", true)
 	if len(p) != 2 { // 重複 + category 欠落
 		t.Fatal(p)
 	}
-	_, p = ParseRequest("code: a\ncategory: c\ntags: x", false)
+	_, p = ParseRequest("code: a\ncategory: c\ntags: x\nlicense", false)
 	if len(p) != 1 {
 		t.Fatal(p)
 	}
@@ -60,5 +60,19 @@ func TestClassifyReaction(t *testing.T) {
 	}
 	if ClassifyReaction(":x@.:") != ReactionOther || ClassifyReaction("🙆") != ReactionOther {
 		t.Error("other")
+	}
+}
+
+func TestLicenseRequiredForImage(t *testing.T) {
+	_, p := ParseRequest("code: a\ncategory: c\ntags: x", true)
+	if len(p) != 1 {
+		t.Fatal(p)
+	}
+	req, p := ParseRequest("code: a\ncategory: c\ntags: x\nlicense:", true)
+	if len(p) != 0 || req.License != "" {
+		t.Fatal(p, req)
+	}
+	if _, p = ParseRequest("code: a\ncategory: c\ntags: x\nlicense: a\nlicense: b", true); len(p) != 1 {
+		t.Fatal(p)
 	}
 }

@@ -18,6 +18,7 @@ type Proposal struct {
 	Code          string
 	Category      string
 	Tags          []string
+	License       string
 	PollNoteID    string
 	FileID        string
 	ExpiresAt     time.Time
@@ -41,6 +42,7 @@ CREATE TABLE IF NOT EXISTS proposals (
   code TEXT NOT NULL,
   category TEXT NOT NULL,
   tags TEXT NOT NULL,
+  license TEXT NOT NULL DEFAULT '',
   poll_note_id TEXT NOT NULL,
   file_id TEXT NOT NULL,
   expires_at INTEGER NOT NULL,
@@ -69,15 +71,15 @@ func (s *Store) Set(k, v string) error {
 func (s *Store) AddProposal(p Proposal) error {
 	tags, _ := json.Marshal(p.Tags)
 	_, err := s.db.Exec(`INSERT INTO proposals
-(request_note_id,requester_id,requester,code,category,tags,poll_note_id,file_id,expires_at,last_renote_at)
-VALUES(?,?,?,?,?,?,?,?,?,?)`,
-		p.RequestNoteID, p.RequesterID, p.Requester, p.Code, p.Category, string(tags),
+(request_note_id,requester_id,requester,code,category,tags,license,poll_note_id,file_id,expires_at,last_renote_at)
+VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+		p.RequestNoteID, p.RequesterID, p.Requester, p.Code, p.Category, string(tags), p.License,
 		p.PollNoteID, p.FileID, p.ExpiresAt.UnixMilli(), p.LastRenoteAt.UnixMilli())
 	return err
 }
 
 func (s *Store) OpenProposals() ([]Proposal, error) {
-	rows, err := s.db.Query(`SELECT id,request_note_id,requester_id,requester,code,category,tags,
+	rows, err := s.db.Query(`SELECT id,request_note_id,requester_id,requester,code,category,tags,license,
 poll_note_id,file_id,expires_at,last_renote_at,status FROM proposals WHERE status='open' ORDER BY id`)
 	if err != nil {
 		return nil, err
@@ -89,7 +91,7 @@ poll_note_id,file_id,expires_at,last_renote_at,status FROM proposals WHERE statu
 		var tags string
 		var exp, last int64
 		if err := rows.Scan(&p.ID, &p.RequestNoteID, &p.RequesterID, &p.Requester, &p.Code, &p.Category,
-			&tags, &p.PollNoteID, &p.FileID, &exp, &last, &p.Status); err != nil {
+			&tags, &p.License, &p.PollNoteID, &p.FileID, &exp, &last, &p.Status); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal([]byte(tags), &p.Tags)
