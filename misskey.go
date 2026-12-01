@@ -4,12 +4,17 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"mime/multipart"
+	"net"
 	"net/http"
 	"net/textproto"
+	"net/url"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -18,6 +23,8 @@ type Misskey struct {
 	base  string
 	token string
 	http  *http.Client
+	// safe は利用者が指定した外部ホストへ接続するためのクライアント（内部アドレス宛てを拒否する）。
+	safe *http.Client
 }
 
 func NewMisskey(base, token string) *Misskey {
@@ -25,6 +32,32 @@ func NewMisskey(base, token string) *Misskey {
 		base:  strings.TrimRight(base, "/"),
 		token: token,
 		http:  &http.Client{Timeout: 60 * time.Second},
+		safe:  newSafeClient(),
+	}
+}
+
+// newSafeClient は、ループバック・プライベート・リンクローカル宛ての接続を拒否するクライアントを返す。
+// 「remote:」で利用者が指定したホストへ接続するため、内部ネットワークへの到達（SSRF）を防ぐ。
+// 接続直前の解決済みアドレスで検査するので、リダイレクトや DNS の細工も通らない。
+func newSafeClient() *http.Client {
+	d := &net.Dialer{
+		Timeout: 10 * time.Second,
+		Control: func(_, address string, _ syscall.RawConn) error {
+			host, _, err := net.SplitHostPort(address)
+			if err != nil {
+				return err
+			}
+			ip := net.ParseIP(host)
+			if ip == nil || ip.IsLoopback() || ip.IsPrivate() || ip.IsUnspecified() ||
+				ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() {
+				return errors.New("内部アドレスへは接続できません")
+			}
+			return nil
+		},
+	}
+	return &http.Client{
+		Timeout:   60 * time.Second,
+		Transport: &http.Transport{DialContext: d.DialContext},
 	}
 }
 
@@ -272,7 +305,49 @@ func (m *Misskey) LocalEmojiExists(ctx context.Context, name string) (bool, erro
 }
 
 // FindRemoteEmoji は host 上の絵文字 name を探す。見つからなければ nil。
+// まず相手サーバーが公開する `emojis`（全件）を見て、なければこのサーバーが受信で
+// 知っているリモート絵文字（`admin/emoji/list-remote`）を探す。
 func (m *Misskey) FindRemoteEmoji(ctx context.Context, name, host string) (*Emoji, error) {
+	e, err := m.findInPublicCatalog(ctx, name, host)
+	if err != nil {
+		slog.Warn("リモートの絵文字一覧を取得できませんでした", "host", host, "err", err)
+	} else if e != nil {
+		return e, nil
+	}
+	return m.findInKnownRemote(ctx, name, host)
+}
+
+// findInPublicCatalog は host の公開絵文字一覧（Misskey 互換 `POST /api/emojis`）から探す。
+func (m *Misskey) findInPublicCatalog(ctx context.Context, name, host string) (*Emoji, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, (&url.URL{Scheme: "https", Host: host, Path: "/api/emojis"}).String(), strings.NewReader("{}"))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	res, err := m.safe.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("HTTP %d", res.StatusCode)
+	}
+	var out struct {
+		Emojis []Emoji `json:"emojis"`
+	}
+	if err := json.NewDecoder(io.LimitReader(res.Body, 64<<20)).Decode(&out); err != nil {
+		return nil, err
+	}
+	for _, e := range out.Emojis {
+		if strings.EqualFold(e.Name, name) {
+			e := e
+			return &e, nil
+		}
+	}
+	return nil, nil
+}
+
+func (m *Misskey) findInKnownRemote(ctx context.Context, name, host string) (*Emoji, error) {
 	var list []Emoji
 	err := m.call(ctx, "admin/emoji/list-remote", map[string]any{"query": name, "host": host, "limit": 100}, &list)
 	if err != nil {
@@ -341,7 +416,7 @@ func (m *Misskey) Download(ctx context.Context, url string) ([]byte, string, err
 	if err != nil {
 		return nil, "", err
 	}
-	res, err := m.http.Do(req)
+	res, err := m.safe.Do(req)
 	if err != nil {
 		return nil, "", err
 	}
