@@ -1,0 +1,10 @@
+services:
+  emojibot:
+    image: ghcr.io/yuba/emojibot:latest
+    restart: unless-stopped
+    environment:
+      MISSKEY_URL: https://example.com
+      MISSKEY_TOKEN: ${MISSKEY_TOKEN}
+      TZ: Asia/Tokyo
+    volumes:
+      - ./data:/data

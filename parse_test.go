@@ -1,0 +1,64 @@
+package main
+
+import "testing"
+
+func TestParseImage(t *testing.T) {
+	req, p := ParseRequest("@bot\n code : nyan_cat \nCategory 猫\ntags: cat, ねこ  animal", true)
+	if len(p) != 0 {
+		t.Fatal(p)
+	}
+	if req.Code != "nyan_cat" || req.Category != "猫" || len(req.Tags) != 3 || req.Tags[1] != "ねこ" {
+		t.Fatalf("%+v", req)
+	}
+}
+
+func TestParseMissingAndDuplicate(t *testing.T) {
+	_, p := ParseRequest("code: a\ncode: b\ntags: x", true)
+	if len(p) != 2 { // 重複 + category 欠落
+		t.Fatal(p)
+	}
+	_, p = ParseRequest("code: a\ncategory: c\ntags: x", false)
+	if len(p) != 1 {
+		t.Fatal(p)
+	}
+}
+
+func TestParseRemote(t *testing.T) {
+	req, p := ParseRequest("remote: :igyo@Misskey.io:\ncategory：c\ntags:t", false)
+	if len(p) != 0 || req.Code != "igyo" || req.RemoteHost != "misskey.io" {
+		t.Fatal(p, req)
+	}
+	req, p = ParseRequest("remote igyo@misskey.io\ncode: mine\ncategory c\ntags t", false)
+	if len(p) != 0 || req.Code != "mine" {
+		t.Fatal(p, req)
+	}
+	if _, p = ParseRequest("remote: igyo\ncategory c\ntags t", false); len(p) == 0 {
+		t.Fatal("host なしは不正")
+	}
+	if _, p = ParseRequest("remote: a@b.c\ncategory c\ntags t", true); len(p) == 0 {
+		t.Fatal("画像と remote の併用は不正")
+	}
+}
+
+func TestParseKeywordBoundary(t *testing.T) {
+	_, p := ParseRequest("codex: a\ncategory c\ntags t", true)
+	if len(p) == 0 {
+		t.Fatal("codex: は code 行ではない")
+	}
+}
+
+func TestClassifyReaction(t *testing.T) {
+	for _, s := range []string{"👍", "👍️", "👍🏽", "❤", "❤️", "♥", "♥️"} {
+		if ClassifyReaction(s) != ReactionApprove {
+			t.Errorf("%q", s)
+		}
+	}
+	for _, s := range []string{"🙅", "🙅‍♂️", "🙅‍♀️", "🙅🏿‍♀️"} {
+		if ClassifyReaction(s) != ReactionVeto {
+			t.Errorf("%q", s)
+		}
+	}
+	if ClassifyReaction(":x@.:") != ReactionOther || ClassifyReaction("🙆") != ReactionOther {
+		t.Error("other")
+	}
+}
