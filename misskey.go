@@ -288,7 +288,13 @@ func (m *Misskey) FindRemoteEmoji(ctx context.Context, name, host string) (*Emoj
 }
 
 func (m *Misskey) AddEmoji(ctx context.Context, name, fileID, category string, aliases []string, license string) error {
-	p := map[string]any{"name": name, "fileId": fileID, "category": category, "aliases": aliases}
+	if aliases == nil {
+		aliases = []string{}
+	}
+	p := map[string]any{"name": name, "fileId": fileID, "aliases": aliases}
+	if category != "" {
+		p["category"] = category
+	}
 	if license != "" {
 		p["license"] = license
 	}

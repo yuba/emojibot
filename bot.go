@@ -33,8 +33,8 @@ type Bot struct {
 const guidanceBody = `【カスタム絵文字の登録申請のしかた】
 このアカウントに、画像を添付してメンションし、本文に次の行を書いてください。
 code: ショートコード（半角英数字とアンダースコア）
-category: カテゴリ名
-tags: タグ1 タグ2（空白かカンマ区切り）
+category: カテゴリ名（任意）
+tags: タグ1 タグ2（任意。空白かカンマ区切り）
 license: ライセンス（必須。なければ空欄で「license:」だけ書く）
 
 別のサーバーの絵文字を取り込むときは、画像の代わりに次の行を書きます（code は省略可）。
@@ -174,7 +174,7 @@ func (b *Bot) handleMention(ctx context.Context, n Note) {
 	}
 	poll, err := b.api.CreateNote(ctx, CreateNote{
 		Text: fmt.Sprintf("【絵文字登録アンケート】\nショートコード: %s\nカテゴリ: %s\nタグ: %s\nライセンス: %s%s\n申請者: @%s\n\nこの絵文字を採用しますか？（%d時間）",
-			req.Code, req.Category, strings.Join(req.Tags, " "), licenseLabel(license), src, n.User.Username, b.cfg.PollHours),
+			req.Code, licenseLabel(req.Category), licenseLabel(strings.Join(req.Tags, " ")), licenseLabel(license), src, n.User.Username, b.cfg.PollHours),
 		FileIDs: []string{file.ID}, PollChoice: []string{"賛成", "反対"}, PollHours: b.cfg.PollHours,
 		Visibility: "public", LocalOnly: true,
 	})
@@ -200,6 +200,7 @@ func (b *Bot) handleMention(ctx context.Context, n Note) {
 	b.reply(ctx, n, fmt.Sprintf("`:%s:` のアンケートを開始しました（%d時間）。", req.Code, b.cfg.PollHours))
 }
 
+// licenseLabel は空欄を「（なし）」と表示する。
 func licenseLabel(l string) string {
 	if l == "" {
 		return "（なし）"

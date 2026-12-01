@@ -13,12 +13,12 @@ func TestParseImage(t *testing.T) {
 }
 
 func TestParseMissingAndDuplicate(t *testing.T) {
-	_, p := ParseRequest("code: a\ncode: b\ntags: x\nlicense:", true)
-	if len(p) != 2 { // 重複 + category 欠落
+	_, p := ParseRequest("code: a\ncode: b\nlicense:", true)
+	if len(p) != 1 { // 重複のみ
 		t.Fatal(p)
 	}
 	_, p = ParseRequest("code: a\ncategory: c\ntags: x\nlicense", false)
-	if len(p) != 1 {
+	if len(p) != 1 { // 画像なし・remote なし
 		t.Fatal(p)
 	}
 }
@@ -32,7 +32,7 @@ func TestParseRemote(t *testing.T) {
 	if len(p) != 0 || req.Code != "mine" {
 		t.Fatal(p, req)
 	}
-	if _, p = ParseRequest("remote: igyo\ncategory c\ntags t", false); len(p) == 0 {
+	if _, p = ParseRequest("remote: igyo", false); len(p) == 0 {
 		t.Fatal("host なしは不正")
 	}
 	if _, p = ParseRequest("remote: a@b.c\ncategory c\ntags t", true); len(p) == 0 {
@@ -41,7 +41,7 @@ func TestParseRemote(t *testing.T) {
 }
 
 func TestParseKeywordBoundary(t *testing.T) {
-	_, p := ParseRequest("codex: a\ncategory c\ntags t", true)
+	_, p := ParseRequest("codex: a\nlicense:", true)
 	if len(p) == 0 {
 		t.Fatal("codex: は code 行ではない")
 	}
@@ -73,6 +73,16 @@ func TestLicenseRequiredForImage(t *testing.T) {
 		t.Fatal(p, req)
 	}
 	if _, p = ParseRequest("code: a\ncategory: c\ntags: x\nlicense: a\nlicense: b", true); len(p) != 1 {
+		t.Fatal(p)
+	}
+}
+
+func TestCategoryTagsOptional(t *testing.T) {
+	req, p := ParseRequest("code: a\nlicense:", true)
+	if len(p) != 0 || req.Category != "" || len(req.Tags) != 0 {
+		t.Fatal(p, req)
+	}
+	if _, p = ParseRequest("remote: a@b.c", false); len(p) != 0 {
 		t.Fatal(p)
 	}
 }

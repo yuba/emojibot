@@ -81,20 +81,9 @@ func ParseRequest(text string, hasImage bool) (Request, []string) {
 	}
 
 	req.Category = values["category"]
-	if seen["category"] == 0 || req.Category == "" {
-		problems = append(problems, "「category:」（カテゴリ名）の行がありません")
-	}
-
-	if seen["tags"] == 0 {
-		problems = append(problems, "「tags:」（タグ）の行がありません")
-	} else {
-		for _, t := range tagSplitRe.Split(values["tags"], -1) {
-			if t != "" {
-				req.Tags = append(req.Tags, t)
-			}
-		}
-		if len(req.Tags) == 0 {
-			problems = append(problems, "「tags:」にタグが指定されていません")
+	for _, t := range tagSplitRe.Split(values["tags"], -1) {
+		if t != "" {
+			req.Tags = append(req.Tags, t)
 		}
 	}
 	return req, problems
