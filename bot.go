@@ -44,11 +44,15 @@ remote: igyo@misskey.io
 「:」は省略できます。申請するとローカルTLに24時間のアンケートが立ち、過半数の賛成で登録されます。
 管理者・モデレーターの👍や❤で即時登録、🙅で登録見送りになります。`
 
-func guidance(problems ...string) string {
-	if len(problems) == 0 {
-		return guidanceBody
+// rejection は申請を受け付けられない理由をすべて並べた返信文を作る。
+// 書式の不備（problems）があるときだけ、使い方のガイダンスも添える。
+func rejection(problems, others []string) string {
+	all := append(append([]string{}, problems...), others...)
+	text := "申請を受け付けられませんでした。\n・" + strings.Join(all, "\n・")
+	if len(problems) > 0 {
+		text += "\n\n" + guidanceBody
 	}
-	return "申請を受け付けられませんでした。\n・" + strings.Join(problems, "\n・") + "\n\n" + guidanceBody
+	return text
 }
 
 func (b *Bot) reply(ctx context.Context, to Note, text string) {
@@ -112,51 +116,56 @@ func (b *Bot) handleMention(ctx context.Context, n Note) {
 	if image == nil && n.ReplyID != nil && !hasKeywordLine(text) {
 		return
 	}
-	if len(problems) > 0 {
-		b.reply(ctx, n, guidance(problems...))
-		return
-	}
-
-	if exists, err := b.api.LocalEmojiExists(ctx, req.Code); err != nil {
-		slog.Error("登録済み確認に失敗", "err", err)
-		b.reply(ctx, n, "内部エラーのため申請を処理できませんでした。しばらくしてからやり直してください。")
-		return
-	} else if exists {
-		b.reply(ctx, n, fmt.Sprintf("`:%s:` はすでに登録されています。別のショートコードで申請してください。", req.Code))
-		return
-	}
-	if b.store.HasOpenCode(req.Code) {
-		b.reply(ctx, n, fmt.Sprintf("`:%s:` は現在アンケート中です。", req.Code))
-		return
+	// 受け付けられない理由は、見つかったものをすべてまとめて返信する。
+	var others []string
+	codeOK := req.Code != "" && shortcodeRe.MatchString(req.Code)
+	if codeOK {
+		if exists, err := b.api.LocalEmojiExists(ctx, req.Code); err != nil {
+			slog.Error("登録済み確認に失敗", "err", err)
+			others = append(others, "内部エラーのため、ショートコードが登録済みかを確認できませんでした")
+		} else if exists {
+			others = append(others, fmt.Sprintf("`:%s:` はすでに登録されています。別のショートコードで申請してください", req.Code))
+		}
+		if b.store.HasOpenCode(req.Code) {
+			others = append(others, fmt.Sprintf("`:%s:` は現在アンケート中です", req.Code))
+		}
 	}
 
 	imageURL := ""
 	license := req.License
 	if image != nil {
 		imageURL = image.URL
-	} else {
+	} else if req.RemoteName != "" {
 		e, err := b.api.FindRemoteEmoji(ctx, req.RemoteName, req.RemoteHost)
-		if err != nil {
+		switch {
+		case err != nil:
 			slog.Error("リモート絵文字検索に失敗", "err", err)
-			b.reply(ctx, n, "内部エラーのため申請を処理できませんでした。しばらくしてからやり直してください。")
-			return
-		}
-		if e == nil {
-			b.reply(ctx, n, fmt.Sprintf("%s@%s の絵文字は、このサーバーが知っているものの中に見つかりませんでした。", req.RemoteName, req.RemoteHost))
-			return
-		}
-		imageURL = e.URL
-		// リモート側にライセンス情報があればそれを優先する。
-		if e.License != nil && strings.TrimSpace(*e.License) != "" {
-			license = strings.TrimSpace(*e.License)
+			others = append(others, "内部エラーのため、リモート絵文字を検索できませんでした")
+		case e == nil:
+			others = append(others, fmt.Sprintf("%s@%s の絵文字は、このサーバーが知っているものの中に見つかりませんでした", req.RemoteName, req.RemoteHost))
+		default:
+			imageURL = e.URL
+			// リモート側にライセンス情報があればそれを優先する。
+			if e.License != nil && strings.TrimSpace(*e.License) != "" {
+				license = strings.TrimSpace(*e.License)
+			}
 		}
 	}
 
-	data, mt, err := b.api.Download(ctx, imageURL)
-	if err != nil {
-		b.reply(ctx, n, "画像を取得できませんでした: "+err.Error())
+	var data []byte
+	var mt string
+	if imageURL != "" {
+		var err error
+		if data, mt, err = b.api.Download(ctx, imageURL); err != nil {
+			others = append(others, "画像を取得できませんでした: "+err.Error())
+		}
+	}
+
+	if len(problems)+len(others) > 0 {
+		b.reply(ctx, n, rejection(problems, others))
 		return
 	}
+
 	ext := ".png"
 	if exts, _ := mime.ExtensionsByType(mt); len(exts) > 0 {
 		ext = exts[0]
