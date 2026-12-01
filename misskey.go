@@ -177,6 +177,12 @@ func (m *Misskey) CreateNote(ctx context.Context, c CreateNote) (Note, error) {
 		"visibility": c.Visibility,
 		"localOnly":  c.LocalOnly,
 	}
+	if c.LocalOnly {
+		// seiran は localOnly を解釈せず Fedi・Bsky へも配信するため、独自フィールドで止める。
+		// Bsky 配信の対象外になるので、Bsky の300字上限もかからない。本家 Misskey は無視する。
+		p["deliver_to_fedi"] = false
+		p["deliver_to_bsky"] = false
+	}
 	if c.Text != "" {
 		p["text"] = c.Text
 	}
