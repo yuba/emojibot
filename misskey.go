@@ -94,8 +94,6 @@ type Note struct {
 	ReplyID  *string `json:"replyId"`
 	RenoteID *string `json:"renoteId"`
 	Poll     *Poll   `json:"poll"`
-	// Reactions は種別（絵文字）ごとの件数。
-	Reactions map[string]int `json:"reactions"`
 }
 
 func (n Note) TextOrEmpty() string {
@@ -242,42 +240,27 @@ func (m *Misskey) Unrenote(ctx context.Context, noteID string) error {
 	return m.call(ctx, "notes/unrenote", map[string]any{"noteId": noteID}, nil)
 }
 
-// Reactions は判定に関わる種別（承認・拒否）のリアクションを取得する。
-// seiran の `notes/reactions` は種別（type）の指定が前提で、省略すると空を返すため、
-// ノートの種別別件数から対象の種別だけを選び、種別ごとに取得する。
+// Reactions は note の全リアクションを取得する。
 func (m *Misskey) Reactions(ctx context.Context, noteID string) ([]Reaction, error) {
-	note, err := m.ShowNote(ctx, noteID)
-	if err != nil {
-		return nil, err
-	}
 	var all []Reaction
-	for typ, count := range note.Reactions {
-		if count == 0 || ClassifyReaction(typ) == ReactionOther {
-			continue
+	untilID := ""
+	for {
+		p := map[string]any{"noteId": noteID, "limit": 100}
+		if untilID != "" {
+			p["untilId"] = untilID
 		}
-		untilID := ""
-		for {
-			p := map[string]any{"noteId": noteID, "type": typ, "limit": 100}
-			if untilID != "" {
-				p["untilId"] = untilID
-			}
-			var page []Reaction
-			if err := m.call(ctx, "notes/reactions", p, &page); err != nil {
-				return nil, err
-			}
-			for i := range page {
-				if page[i].Type == "" {
-					page[i].Type = typ
-				}
-			}
-			all = append(all, page...)
-			if len(page) < 100 {
-				break
-			}
-			untilID = page[len(page)-1].ID
+		var page []Reaction
+		if err := m.call(ctx, "notes/reactions", p, &page); err != nil {
+			return nil, err
 		}
+		all = append(all, page...)
+		next := page[len(page)-1].ID
+		// untilId によるページングに未対応のサーバーは同じ頁を返し続けるので、進まなければ打ち切る。
+		if len(page) < 100 || next == untilID {
+			return all, nil
+		}
+		untilID = next
 	}
-	return all, nil
 }
 
 // ModeratorIDs は admin / moderator のローカルユーザーIDを返す（bot に moderator 権限が必要）。
