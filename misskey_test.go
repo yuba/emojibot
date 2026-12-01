@@ -36,3 +36,34 @@ func TestFindInPublicCatalog(t *testing.T) {
 		t.Fatal("存在しない絵文字が見つかった")
 	}
 }
+
+func TestReactionsEmptyAndNonPagingServer(t *testing.T) {
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if calls == 1 { // 0件
+			_, _ = w.Write([]byte(`[]`))
+			return
+		}
+		// untilId を無視して毎回同じ100件を返すサーバー
+		var b strings.Builder
+		b.WriteString("[")
+		for i := 0; i < 100; i++ {
+			if i > 0 {
+				b.WriteString(",")
+			}
+			b.WriteString(`{"id":"` + strings.Repeat("1", 3) + `","type":"x","user":{"id":"u"}}`)
+		}
+		b.WriteString("]")
+		_, _ = w.Write([]byte(b.String()))
+	}))
+	defer srv.Close()
+	m := NewMisskey(srv.URL, "t")
+	if got, err := m.Reactions(context.Background(), "n"); err != nil || len(got) != 0 {
+		t.Fatalf("0件: %v %v", got, err)
+	}
+	got, err := m.Reactions(context.Background(), "n")
+	if err != nil || len(got) != 200 || calls != 3 {
+		t.Fatalf("同じ頁が続いたら打ち切るはず: len=%d calls=%d err=%v", len(got), calls, err)
+	}
+}

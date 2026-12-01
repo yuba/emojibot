@@ -254,9 +254,12 @@ func (m *Misskey) Reactions(ctx context.Context, noteID string) ([]Reaction, err
 			return nil, err
 		}
 		all = append(all, page...)
-		next := page[len(page)-1].ID
+		if len(page) < 100 {
+			return all, nil
+		}
 		// untilId によるページングに未対応のサーバーは同じ頁を返し続けるので、進まなければ打ち切る。
-		if len(page) < 100 || next == untilID {
+		next := page[len(page)-1].ID
+		if next == untilID {
 			return all, nil
 		}
 		untilID = next
