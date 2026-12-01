@@ -42,7 +42,7 @@ remote: igyo@misskey.io
 この場合 license: は任意で、元の絵文字にライセンス情報があればそちらが優先されます。
 
 「:」は省略できます。申請するとローカルTLに24時間のアンケートが立ち、過半数の賛成で登録されます。
-管理者・モデレーターの👍や❤で即時登録、🙅で登録見送りになります。`
+管理者・モデレーターの👍や❤で即時登録、🙅で登録見送りになります。申請者ご本人が🙅を付けると申請の取り消しになります。`
 
 // rejection は申請を受け付けられない理由をすべて並べた返信文を作る。
 // 書式の不備（problems）があるときだけ、使い方のガイダンスも添える。
@@ -263,12 +263,17 @@ func (b *Bot) checkProposal(ctx context.Context, p Proposal) {
 		return
 	}
 	mods := b.moderators(ctx)
-	approved, vetoed := false, false
+	approved, vetoed, cancelled := false, false, false
 	for _, r := range reactions {
+		kind := ClassifyReaction(r.Type)
+		if r.User.ID == p.RequesterID && kind == ReactionVeto {
+			cancelled = true // 申請者本人の 🙅 は取り下げ
+			continue
+		}
 		if !mods[r.User.ID] {
 			continue
 		}
-		switch ClassifyReaction(r.Type) {
+		switch kind {
 		case ReactionApprove:
 			approved = true
 		case ReactionVeto:
@@ -277,6 +282,9 @@ func (b *Bot) checkProposal(ctx context.Context, p Proposal) {
 	}
 
 	switch {
+	case cancelled && !vetoed:
+		b.finish(ctx, p, "cancelled", fmt.Sprintf("申請者ご本人の🙅により、`:%s:` の申請を取り消しました。", p.Code))
+		return
 	case vetoed:
 		b.finish(ctx, p, "rejected", "管理者またはモデレーターの判断により、登録は見送りとなりました。")
 		return
