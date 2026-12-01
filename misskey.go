@@ -307,6 +307,8 @@ func (m *Misskey) UploadFile(ctx context.Context, name, mime string, data []byte
 	w := multipart.NewWriter(&buf)
 	_ = w.WriteField("name", name)
 	_ = w.WriteField("force", "true")
+	// seiran 向け: 絵文字サイズに縮小させる。Misskey 本家は未知のフィールドを無視する。
+	_ = w.WriteField("media_type", "emoji")
 	h := textproto.MIMEHeader{}
 	h.Set("Content-Disposition", fmt.Sprintf(`form-data; name="file"; filename=%q`, name))
 	h.Set("Content-Type", mime)
